@@ -25,7 +25,7 @@ cd openair-atlas
 ./db -c 'TABLE mart.freshness'
 ```
 
-To reproduce the full lab use `./fetch` then `./load` without arguments. Restart the dashboard after loading to refresh cached years and boundaries. The launcher generates machine-specific credentials under an ignored private directory. Never commit or transfer them. Keep the database volume and its credentials together. The map requests background tiles from CARTO in the browser.
+To reproduce the full lab use `./fetch` then `./load` without arguments. Restart the dashboard after loading to refresh cached years and boundaries. The launcher generates machine-specific credentials under an ignored private directory. Never commit or transfer them. Keep the database volume and its credentials together. The map draws Census county and state boundaries directly from PostGIS. No external basemap or API key is required.
 
 ## Follow a record
 

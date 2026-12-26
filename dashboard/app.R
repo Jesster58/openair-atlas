@@ -5,6 +5,10 @@ library(leaflet)
 library(ggplot2)
 
 counties <- load_counties()
+# Draw state outlines from the same Census vintage as the county polygons.
+outlines <- sf::st_read(atlas_con(), query =
+  "SELECT stusps, ST_UnaryUnion(ST_Collect(geom)) AS geom
+   FROM mart.county GROUP BY stusps", quiet = TRUE)
 years <- available_years()
 last_date <- freshness()$data_through
 default_year <- if (format(last_date,"%m-%d") != "12-31" && length(years)>1) years[2] else years[1]
@@ -30,6 +34,13 @@ ui <- page_navbar(
   title = "OpenAir Atlas",
   theme = bs_theme(version = 5, preset = "flatly"),
   fillable = TRUE,
+  header = tags$style(HTML("
+    #map { background: #e5eff3; }
+    #map .legend { padding:12px 15px; line-height:1.55; border-radius:8px; }
+    .navbar-brand { font-weight:700; letter-spacing:-.03em; }
+    .card-header { font-weight:600; }
+    .selectize-control { margin-bottom:12px; }
+  ")),
   nav_panel(
     "Map",
     layout_sidebar(
@@ -44,7 +55,7 @@ ui <- page_navbar(
         hr(),
         uiOutput("clicked")
       ),
-      card(full_screen = TRUE, leafletOutput("map", height = "100%"))
+      card(full_screen = TRUE, card_header("County air quality · EPA AirData"), leafletOutput("map", height = "100%"))
     )
   ),
   nav_panel(
@@ -125,9 +136,9 @@ server <- function(input, output, session) {
   })
 
   output$map <- renderLeaflet({
-    leaflet(options = leafletOptions(minZoom = 3)) |>
-      addProviderTiles(providers$CartoDB.Positron) |>
-      setView(-96, 38.5, 4)
+    leaflet(options = leafletOptions(minZoom = 2, maxZoom = 11, zoomSnap = 0.1, preferCanvas = TRUE)) |>
+      addControl("Source: EPA AirData · U.S. Census Bureau, 2020", position = "bottomleft") |>
+      fitBounds(-126, 24, -66, 50)
   })
 
   observe({
@@ -139,12 +150,14 @@ server <- function(input, output, session) {
                      ifelse(is.na(m$days_reported), 0, m$days_reported))
     leafletProxy("map", data = m) |>
       clearShapes() |>
-      clearControls() |>
-      addPolygons(layerId = ~geoid, fillColor = ~pal(value), fillOpacity = 0.8,
-                  color = "#ffffff", weight = 0.4, label = lapply(label, HTML),
+      removeControl("scale") |>
+      addPolygons(layerId = ~geoid, fillColor = ~pal(value), fillOpacity = 0.95,
+                  color = "#ffffff", weight = 0.55, label = lapply(label, HTML),
                   highlightOptions = highlightOptions(weight = 2, color = "#333", bringToFront = TRUE)) |>
-      addLegend("bottomright", pal = pal, values = ~value, title = names(metrics)[metrics == input$metric],
-                na.label = "No monitor / low coverage", opacity = 0.9)
+      addPolygons(data = outlines, fill = FALSE, color = "#536779", weight = 0.9,
+                  opacity = 0.85, options = pathOptions(interactive = FALSE)) |>
+      addLegend("bottomright", layerId = "scale", pal = pal, values = ~value, title = names(metrics)[metrics == input$metric],
+                na.label = "Missing / low coverage", opacity = 0.9)
   })
 
   output$map_note <- renderUI({
@@ -255,6 +268,8 @@ server <- function(input, output, session) {
   output$comparison <- renderPlot({
     validate(need(nrow(states()),"No full-year records for this selection."))
     ggplot(states(),aes(year,pct,color=stusps)) + geom_line(linewidth=1) + geom_point() +
+      scale_x_continuous(breaks = sort(unique(states()$year)), guide = guide_axis(check.overlap = TRUE)) +
+      scale_color_hue(l = 45, c = 85) +
       labs(x=NULL,y="Percent of reported county-days",color=NULL) +
       theme_minimal(base_size=13) + theme(legend.position="top")
   })
