@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenAir Atlas | US county air quality</title>
+<meta name="description" content="Explore 2025 EPA Air Quality Index data for 983 reporting counties and compare West Coast trends.">
+<link rel="stylesheet" href="site.css">
+<script defer src="site.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header>
+<strong>OpenAir Atlas</strong>
+<nav aria-label="Project"><a href="#counties">Counties</a><a href="#states">Trends</a><a href="https://github.com/Jesster58/openair-atlas">GitHub</a></nav>
+<button id="mode" type="button" aria-pressed="false" hidden>Dark mode</button>
+</header>
+<main id="main" tabindex="-1">
+<section class="hero">
+<div>
+<p class="label">US air quality &nbsp; / &nbsp; 2025</p>
+<h1>How often did the AQI exceed 100?</h1>
+<p>Compare daily Air Quality Index readings across 983 reporting counties. Check the days reported alongside each count. A gap in monitoring can make a county look cleaner.</p>
+<a class="cta" href="#counties">Explore county data ↓</a>
+</div>
+<a href="map.png"><img width="1480" height="940" src="map.png" alt="Open full map. In 2025 the highest counts cluster in Southern California. Gray counties lack readings or fall below 50% coverage."></a>
+</section>
+<section id="counties">
+<p class="label">01 &nbsp; / &nbsp; County records</p>
+<h2>Find a county</h2>
+<p>EPA monitors recorded 323,213 county-days in 2025. The map shows the 922 counties with at least 50% coverage. This table includes all 983 with any readings.</p>
+<div id="search" hidden><label for="query">County or state abbreviation</label>
+<input type="search" id="query" placeholder="Try Los Angeles or OR">
+<p role="status" id="status"></p>
+<div class="scroll" role="region" aria-label="Scrollable county results" tabindex="0">
+<table><caption>2025 county air quality</caption>
+<thead><tr><th scope="col">County</th><th scope="col">Days reported</th><th scope="col">Days above 100</th><th scope="col">Median AQI</th><th scope="col">Peak AQI</th></tr></thead>
+<tbody></tbody></table></div></div>
+<p><a href="counties.json">Download county records (JSON)</a></p>
+</section>
+<section id="states">
+<p class="label">02 &nbsp; / &nbsp; West Coast trends</p>
+<h2>Compare reporting years</h2>
+<p>In 2020, AQI exceeded 100 on 10.74% of reporting county-days in California, 3.41% in Oregon and 2.48% in Washington. Each county-day counts equally regardless of population.</p>
+<a href="compare.png"><img loading="lazy" width="1480" height="940" src="compare.png" alt="Open full chart of annual percentages from 2015 to 2025. California peaked in 2020 and declined to 3.75% in 2025."></a>
+<p><a href="comparison.csv">Download all 33 state-year results (CSV)</a></p>
+</section>
+<section>
+<p class="label">03 &nbsp; / &nbsp; Method</p>
+<h2>From raw files to county totals</h2>
+<p>Rust checks annual <a href="https://aqs.epa.gov/aqsweb/airdata/download_files.html">EPA AirData</a> files. PostgreSQL reconciles each snapshot and PostGIS joins it to 2020 US Census boundaries. The images show the R Shiny dashboard. This site searches a static export in your browser.</p>
+<a href="https://github.com/Jesster58/openair-atlas#system-design">Explore the system diagram and source code</a>
+</section>
+</main>
+<footer>Independent project by Jesster58 · <a href="https://github.com/Jesster58/openair-atlas/blob/main/LICENSE">MIT license</a> · <a href="https://github.com/Jesster58/openair-atlas/issues">Report an accessibility issue</a></footer>
+</body></html>

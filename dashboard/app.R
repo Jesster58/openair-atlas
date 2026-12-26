@@ -29,115 +29,114 @@ county_choices <- function() {
   setNames(have$geoid, have$label)
 }
 
-ui <- page_navbar(
-  id = "navbar",
-  title = "OpenAir Atlas",
-  theme = bs_theme(version = 5, preset = "flatly"),
-  fillable = TRUE,
-  header = tags$style(HTML("
-    #map { background: #e5eff3; }
-    #map .legend { padding:12px 15px; line-height:1.55; border-radius:8px; }
-    .navbar-brand { font-weight:700; letter-spacing:-.03em; }
-    .card-header { font-weight:600; }
-    .selectize-control { margin-bottom:12px; }
-  ")),
-  nav_panel(
-    "Map",
-    layout_sidebar(
-      sidebar = sidebar(
-        width = 300,
-        selectInput("year", "Year", years, selected=default_year),
-        selectInput("metric", "Measure", metrics),
-        sliderInput("min_cov", "Hide counties reporting fewer than this share of days",
-                    min = 0, max = 1, value = 0.5, step = 0.05),
-        uiOutput("map_note"),
-        helpText(paste("Latest observation:", last_date, "· recent reporting may be incomplete.")),
-        hr(),
-        uiOutput("clicked")
-      ),
-      card(full_screen = TRUE, card_header("County air quality · EPA AirData"), leafletOutput("map", height = "100%"))
-    )
-  ),
-  nav_panel(
-    "County",
-    layout_sidebar(
-      sidebar = sidebar(
-        width = 300,
-        selectizeInput("county", "County", choices = NULL),
-        selectInput("county_year", "Year", years, selected=default_year),
-        downloadButton("download", "Download daily CSV")
-      ),
+# Native controls keep selection and keyboard behavior consistent across views.
+pick <- function(id, label, choices, selected = NULL)
+  selectInput(id, label, choices, selected = selected, selectize = FALSE, width = "100%")
+states_list <- sort(unique(counties$stusps))
+sheet <- function(title, ...) tags$section(class = "sheet", h2(title), ...)
+grid <- function(...) div(class = "grid2", ...)
+results <- function(id, title) div(class = "scroll", role = "region", tabindex = "0",
+                                  `aria-label` = title, tableOutput(id))
+values <- function(title, ...) tags$details(tags$summary(title), ...)
+view <- function(id, title, ...) tags$section(id = id, class = "view",
+  hidden = if (id != "overview") "hidden", h1(tabindex = "-1", title), ...)
+tabs <- c(Map="overview", County="local", Compare="compare", National="nation", "Data quality"="quality")
+ui <- bootstrapPage(
+  theme = bs_theme(version = 5),
+  tags$head(tags$title("OpenAir Atlas | US air quality"),
+            tags$link(rel="stylesheet", href="atlas.css"), tags$script(src="atlas.js", defer=NA)),
+  tags$a(class="skip", href="#content", "Skip to content"),
+  tags$header(div(class="wrap bar",
+    div(class="brand", HTML('<svg aria-hidden="true" width="36" height="36" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M3 12h15a5 5 0 1 0-5-5M3 19h25a5 5 0 1 0-5-5M3 26h14a4 4 0 1 1-4 4"/></svg>'), "OpenAir Atlas"),
+    tags$nav(`aria-label`="Dashboard", lapply(seq_along(tabs), function(i)
+      tags$a(href=paste0("#",tabs[i]), names(tabs)[i]))),
+    tags$button(id="mode", type="button", `aria-pressed`="false","Dark mode"))),
+  tags$main(id="content", tabindex="-1", class="wrap",
+    view("overview", "County air quality",
+      div(class="split",
+        tags$aside(class="sheet", h2("Map filters"),
+          pick("year","Reporting year",years,default_year),
+          pick("metric","Measure",metrics),
+          pick("min_cov","Minimum coverage",setNames(seq(0,1,.05), paste0(seq(0,100,5),"%")), .5),
+          div(role="status",uiOutput("map_note")),
+          div(class="selection",role="status",uiOutput("clicked"))),
+        div(class="sheet geo",
+            leafletOutput("map", height="62vh"),
+            div(class="credit","EPA AirData · US Census Bureau, 2020"))),
+      values("Read map values by state",pick("map_state","State or territory",states_list,"CA"),
+             results("map_rows","County readings"))),
+    view("local","County record",
+      div(class="controls",pick("county","County",county_choices()),
+          pick("county_year","Year",years,default_year),downloadButton("download","Daily CSV",icon=NULL)),
       uiOutput("county_boxes"),
-      layout_columns(
-        col_widths = c(7, 5),
-        card(card_header("Daily AQI"), plotOutput("daily", height = 300)),
-        card(card_header("Calendar"), plotOutput("calendar", height = 300))
-      ),
-      card(card_header("Every year on record"), tableOutput("history"))
-    )
-  ),
-  nav_panel("Compare",
-    card(card_header("Share of reporting county-days above AQI 100"),
-         selectizeInput("states","States or territories", sort(unique(counties$stusps)),
-                        selected=c("CA","OR","WA"), multiple=TRUE, options=list(maxItems=6)),
-         p("Each reporting county-day counts once. This is not population weighted. Only full calendar years are plotted."),
-         plotOutput("comparison",height=350),
-         downloadButton("compare_csv","Download comparison"))),
-  nav_panel(
-    "National",
-    card(
-      card_header("Counties above AQI 100 each day, by the pollutant that set the AQI"),
-      plotOutput("national", height = 320)
-    ),
-    layout_columns(
-      col_widths = c(6, 6),
-      card(card_header("Worst days nationwide"), tableOutput("worst_days")),
-      card(card_header("County-days above 100 by year"), plotOutput("by_year", height = 300))
-    )
-  ),
-  nav_panel(
-    "Data quality",
-    uiOutput("fresh_boxes"),
-    layout_columns(
-      col_widths = c(7, 5),
-      card(card_header("Current load per EPA file"), tableOutput("batches")),
-      card(card_header("Rejected rows by reason"), tableOutput("rejects"))
-    ),
-    card(card_header("Coverage: share of days each county reported"), plotOutput("coverage", height = 260))
-  ),
-  nav_spacer(),
-  nav_item(tags$a("EPA AirData", href = "https://aqs.epa.gov/aqsweb/airdata/download_files.html", target = "_blank"))
+      grid(sheet("Daily AQI",plotOutput("daily",height=320)),
+           sheet("Calendar",plotOutput("calendar",height=320))),
+      p("AQI categories in both charts: green 0–50, yellow 51–100, orange 101–150, red 151–200, purple 201–300 and maroon above 300. Blank dates have no reading."),
+      values("Daily readings for both charts",results("days","Daily AQI and category")),
+      sheet("Every year on record",results("history","Annual county statistics"))),
+    view("compare","Air quality across states",
+      sheet("Share of reported county-days above AQI 100",
+        values("Choose up to six states or territories",
+          checkboxGroupInput("states","States and territories",states_list,selected=c("CA","OR","WA"),inline=TRUE,width="100%")),
+        p("Each reporting county-day counts once. Only complete calendar years are included."),
+        plotOutput("comparison",height=415),
+        downloadButton("compare_csv","Download comparison",icon=NULL)),
+      values("Read comparison values",results("compare_rows","Annual shares by state"))),
+    view("nation","National trends",
+      sheet("Counties above AQI 100 by defining pollutant",plotOutput("national",height=320)),
+      values("Read daily and annual totals",pick("nat_year","Daily results for",years,default_year),
+        results("national_rows","National daily counts"),results("annual_rows","National annual totals")),
+      grid(sheet("Worst days nationwide",results("worst_days","Highest daily counts")),
+           sheet("County-days above 100 by year",plotOutput("by_year",height=300)))),
+    view("quality","Data quality",
+      uiOutput("fresh_boxes"),
+      sheet("Current load per EPA file",results("batches","EPA file loads")),
+      sheet("Rejected rows by reason",results("rejects","Rejected rows")),
+      sheet("Reporting coverage",plotOutput("coverage",height=280),
+        values("Read coverage distribution",results("coverage_rows","Coverage by interval")))),
+    tags$footer(paste("Observations through",last_date,"· Recent reporting may be incomplete."),
+      tags$a(href="https://aqs.epa.gov/aqsweb/airdata/download_files.html","EPA AirData")))
 )
 
 server <- function(input, output, session) {
   choices <- county_choices()
   default_county <- if ("26163" %in% choices) "26163" else unname(choices[1])
-  updateSelectizeInput(session, "county", choices = choices, selected = default_county, server = TRUE)
+  updateSelectInput(session, "county", selected = default_county)
 
+  dark <- reactive(isTRUE(input$dark))
+  ink <- reactive(if (dark()) "#edf5ff" else "#14304a")
+  paper <- reactive(if (dark()) "#142536" else "#ffffff")
+  plot_theme <- function(base_size=13) {
+    theme_minimal(base_size=base_size) +
+      theme(text=element_text(color=ink()), axis.text=element_text(color=ink()),
+        strip.text=element_text(color=ink()),panel.grid.minor=element_blank(),
+        panel.grid.major=element_line(color=if (dark()) "#395064" else "#d7e2ec"),
+        plot.background=element_rect(fill=paper(),color=NA))
+  }
   # ---------------------------------------------------------------- map
   map_data <- reactive({
     y <- county_year(as.integer(input$year))
     m <- merge(counties, y, by = "geoid", all.x = TRUE)
     m$value <- m[[input$metric]]
-    m$value[is.na(m$completeness) | m$completeness < input$min_cov] <- NA
+    m$value[is.na(m$completeness) | m$completeness < as.numeric(input$min_cov)] <- NA
     m
   })
 
   palette <- reactive({
+    missing <- if (dark()) "#374e63" else "#d3dce4"
     if (input$metric %in% aqi_scale_metrics) {
-      colorBin(unname(aqi_colors), domain = c(0, 1e5), bins = aqi_breaks, right = TRUE, na.color = "#d9d9d9")
+      colorBin(unname(aqi_colors), domain = c(0, 1e5), bins = aqi_breaks, right = TRUE, na.color = missing)
     } else if (input$metric == "completeness") {
-      colorNumeric("Blues", domain = c(0, 1), na.color = "#d9d9d9")
+      colorNumeric("Blues", domain = c(0, 1), na.color = missing)
     } else {
       # Fixed bins so colors mean the same thing from year to year.
       colorBin("YlOrRd", domain = c(0, 366), bins = c(0, 1, 5, 10, 20, 40, 80, 366),
-               na.color = "#d9d9d9", right = FALSE)
+               na.color = missing, right = FALSE)
     }
   })
 
   output$map <- renderLeaflet({
-    leaflet(options = leafletOptions(minZoom = 2, maxZoom = 11, zoomSnap = 0.1, preferCanvas = TRUE)) |>
-      addControl("Source: EPA AirData · U.S. Census Bureau, 2020", position = "bottomleft") |>
+    leaflet(options = leafletOptions(minZoom = 2, maxZoom = 11, zoomSnap = 0.1, preferCanvas = TRUE, scrollWheelZoom = FALSE, zoomAnimation = FALSE, fadeAnimation = FALSE)) |>
       fitBounds(-126, 24, -66, 50)
   })
 
@@ -152,9 +151,9 @@ server <- function(input, output, session) {
       clearShapes() |>
       removeControl("scale") |>
       addPolygons(layerId = ~geoid, fillColor = ~pal(value), fillOpacity = 0.95,
-                  color = "#ffffff", weight = 0.55, label = lapply(label, HTML),
+                  color = if (dark()) "#192d40" else "#ffffff", weight = 0.55, label = lapply(label, HTML),
                   highlightOptions = highlightOptions(weight = 2, color = "#333", bringToFront = TRUE)) |>
-      addPolygons(data = outlines, fill = FALSE, color = "#536779", weight = 0.9,
+      addPolygons(data = outlines, fill = FALSE, color = if (dark()) "#b8cfe3" else "#536779", weight = 0.9,
                   opacity = 0.85, options = pathOptions(interactive = FALSE)) |>
       addLegend("bottomright", layerId = "scale", pal = pal, values = ~value, title = names(metrics)[metrics == input$metric],
                 na.label = "Missing / low coverage", opacity = 0.9)
@@ -163,20 +162,21 @@ server <- function(input, output, session) {
   output$map_note <- renderUI({
     m <- map_data()
     shown <- sum(!is.na(m$value))
-    helpText(sprintf("%d of %d counties shown. Gray means no data or below the coverage cutoff. June–September PM2.5 counts do not identify wildfire causes.",
-                     shown, nrow(m)))
+    tagList(div(class="stat",strong(format(shown,big.mark=",")),paste("of",format(nrow(m),big.mark=","),"counties shown")),
+            p("Gray indicates missing data or coverage below the cutoff."),
+            if (input$metric=="smoke_season_pm25_days") p("PM2.5 counts cannot identify wildfire causes."))
   })
 
   observeEvent(input$map_shape_click, {
     id <- input$map_shape_click$id
     req(id %in% choices)
-    updateSelectizeInput(session, "county", choices = choices, selected = id, server = TRUE)
+    updateSelectInput(session, "county", selected = id)
     updateSelectInput(session, "county_year", selected = input$year)
   })
 
   output$clicked <- renderUI({
     id <- input$map_shape_click$id
-    if (is.null(id)) return(helpText("Click a county for details."))
+    if (is.null(id)) return(p("Select a county on the map or use the County view for detailed readings."))
     r <- map_data()[map_data()$geoid == id, ]
     if (is.na(r$days_reported)) return(tagList(strong(r$label), p("No AQI reported this year.")))
     tagList(
@@ -189,7 +189,7 @@ server <- function(input, output, session) {
       actionLink("goto_county", "Open county detail \u2192")
     )
   })
-  observeEvent(input$goto_county, nav_select("navbar", "County", session))
+  observeEvent(input$goto_county, session$sendCustomMessage("county", TRUE))
 
   # ---------------------------------------------------------------- county
   daily <- reactive({
@@ -218,10 +218,10 @@ server <- function(input, output, session) {
     validate(need(nrow(d) > 0, "No readings."))
     ggplot(d, aes(obs_date, aqi, fill = category)) +
       geom_col(width = 1) +
-      geom_hline(yintercept = 100, linetype = "dashed", linewidth = 0.3) +
-      scale_fill_manual(values = aqi_colors, drop = FALSE) +
+      geom_hline(color=ink(), yintercept = 100, linetype = "dashed", linewidth = 0.3) +
+      scale_fill_manual(values = aqi_colors, drop = FALSE, guide="none") +
       labs(x = NULL, y = "AQI", fill = NULL) +
-      theme_minimal(base_size = 13) + theme(legend.position = "bottom")
+      plot_theme(base_size = 13) + theme(legend.position = "bottom")
   })
 
   output$calendar <- renderPlot({
@@ -237,7 +237,7 @@ server <- function(input, output, session) {
       facet_wrap(~month, nrow = 3) +
       scale_fill_manual(values = aqi_colors, drop = FALSE, guide = "none") +
       labs(x = NULL, y = NULL) +
-      theme_minimal(base_size = 10) +
+      plot_theme(base_size = 10) +
       theme(axis.text.x = element_blank(), panel.grid = element_blank())
   })
 
@@ -257,7 +257,7 @@ server <- function(input, output, session) {
 
   # ---------------------------------------------------------------- national
   states <- reactive({
-    req(input$states)
+    validate(need(length(input$states) %in% 1:6,"Choose one to six states or territories."))
     subset(num(q("SELECT stusps, year, sum(days_reported) AS observations,
                     sum(days_usg_plus) AS high_days,
                     100.0*sum(days_usg_plus)/sum(days_reported) AS pct
@@ -267,11 +267,12 @@ server <- function(input, output, session) {
   })
   output$comparison <- renderPlot({
     validate(need(nrow(states()),"No full-year records for this selection."))
-    ggplot(states(),aes(year,pct,color=stusps)) + geom_line(linewidth=1) + geom_point() +
+    ggplot(states(),aes(year,pct,color=stusps,shape=stusps)) + geom_line(linewidth=1.2) + geom_point(size=3.5) +
       scale_x_continuous(breaks = sort(unique(states()$year)), guide = guide_axis(check.overlap = TRUE)) +
-      scale_color_hue(l = 45, c = 85) +
-      labs(x=NULL,y="Percent of reported county-days",color=NULL) +
-      theme_minimal(base_size=13) + theme(legend.position="top")
+      scale_color_manual(values=if (dark()) c("#ffae71","#5bdfc4","#94b9ff","#fda4c5","#d6b3ff","#e7df7f") else
+        c("#a5420a","#006957","#215ac0","#94316a","#6537a5","#645900")) +
+      labs(x=NULL,y="Percent of reported county-days",color=NULL,shape=NULL) +
+      plot_theme(base_size=13) + theme(legend.position="top")
   })
   output$compare_csv <- downloadHandler("state-comparison.csv", function(file)
     write.csv(states(), file, row.names=FALSE))
@@ -290,7 +291,7 @@ server <- function(input, output, session) {
       geom_col(width = 1) +
       scale_fill_manual(values = c(PM2.5 = "#b2182b", Ozone = "#2166ac", Other = "#999999")) +
       labs(x = NULL, y = "Counties above 100", fill = NULL) +
-      theme_minimal(base_size = 13) + theme(legend.position = "top")
+      plot_theme(base_size = 13) + theme(legend.position = "top")
   })
 
   output$worst_days <- renderTable({
@@ -312,7 +313,7 @@ server <- function(input, output, session) {
       scale_fill_manual(values = c(PM2.5 = "#b2182b", Ozone = "#2166ac")) +
       labs(x = NULL, y = "County-days above 100", fill = NULL,
            caption = "The latest year is partial; see Data quality for the cutoff.") +
-      theme_minimal(base_size = 13) + theme(legend.position = "top")
+      plot_theme(base_size = 13) + theme(legend.position = "top")
   })
 
   # ---------------------------------------------------------------- data quality
@@ -331,15 +332,45 @@ server <- function(input, output, session) {
     b
   }, digits = 0)
   output$rejects <- renderTable(reject_reasons(), digits = 0)
+  output$map_rows <- renderTable({
+    m <- sf::st_drop_geometry(map_data())
+    m <- m[m$stusps == input$map_state, ]
+    data.frame(County=m$label, Value=m$value, Days=m$days_reported,
+               Coverage=sprintf("%.1f%%",100*m$completeness) |> sub("NA%", "Missing", x=_))
+  }, na="Missing or filtered", digits=3)
+  output$days <- renderTable({
+    d <- daily()
+    data.frame(Date=format(d$obs_date),AQI=d$aqi,Category=d$category)
+  },digits=0)
+  output$compare_rows <- renderTable({
+    d <- states()
+    data.frame(State=d$stusps,Year=d$year,Reported=d$observations,Above100=d$high_days,Percent=round(d$pct,2))
+  },digits=2)
+  output$national_rows <- renderTable({
+    n <- nat()
+    n <- n[format(n$obs_date,"%Y")==input$nat_year,]
+    data.frame(Date=format(n$obs_date),Total=n$counties_usg_plus,PM2.5=n$counties_usg_plus_pm25,
+      Ozone=n$counties_usg_plus_ozone,Other=n$counties_usg_plus-n$counties_usg_plus_pm25-n$counties_usg_plus_ozone)
+  },digits=0)
+  output$annual_rows <- renderTable({
+    n <- nat()
+    aggregate(cbind(PM2.5=n$counties_usg_plus_pm25,Ozone=n$counties_usg_plus_ozone) ~ Year,
+              transform(n,Year=format(obs_date,"%Y")),sum)
+  },digits=0)
+  output$coverage_rows <- renderTable({
+    y <- county_year(as.integer(input$year))
+    bins <- cut(y$completeness,seq(0,1,.05),include.lowest=TRUE)
+    data.frame(Coverage=levels(bins),Counties=as.integer(table(bins)))
+  },digits=0)
   output$coverage <- renderPlot({
     y <- county_year(as.integer(input$year))
     ggplot(y, aes(completeness)) +
-      geom_histogram(binwidth = 0.05, boundary = 0, fill = "#2c3e50") +
-      geom_vline(xintercept = input$min_cov, linetype = "dashed", color = "#e74c3c") +
+      geom_histogram(breaks = seq(0,1,.05), fill = if (dark()) "#73daca" else "#135b68") +
+      geom_vline(xintercept = as.numeric(input$min_cov), linetype = "dashed", color = if (dark()) "#ffc588" else "#9b2a00") +
       scale_x_continuous(labels = scales::percent) +
       labs(x = sprintf("Share of %s days with an AQI value (dashed line: map cutoff)", input$year),
            y = "Counties") +
-      theme_minimal(base_size = 13)
+      plot_theme(base_size = 13)
   })
 }
 

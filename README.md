@@ -2,6 +2,34 @@
 
 Explore daily county AQI from [EPA AirData](https://aqs.epa.gov/aqsweb/airdata/download_files.html). The map uses [2020 Census cartographic boundaries](https://www2.census.gov/geo/tiger/GENZ2020/shp/cb_2020_us_county_20m.zip) so Connecticut county identifiers align with the EPA files. Personal research project using public environmental measurements only.
 
+[Explore the public atlas](https://jesster58.github.io/openair-atlas/) · [Accessibility and testing](ACCESSIBILITY.md) · [MIT license](LICENSE)
+
+![Dark county map for 2025. 922 counties meet the 50% reporting cutoff.](docs/map.png)
+
+## System design
+
+```mermaid
+flowchart TD
+    EPA["EPA AirData · annual ZIP"] --> Rust["Rust · aqi-check"]
+    Rust --> Stage["PostgreSQL staging"]
+    Rust --> Reject["Rejected rows and reasons"]
+    Stage --> Merge["Transactional snapshot merge"]
+    Merge --> Facts["Daily AQI facts · year partitions"]
+    Merge --> Reject
+    Census["US Census boundaries"] --> Geo["PostGIS county geometry"]
+    Geo --> Views["Materialized reporting views"]
+    Facts --> Views
+    Views --> Shiny["Read-only Shiny dashboard"]
+    Reject --> Shiny
+    Facts --> Shiny
+    Views --> Export["Public aggregates · JSON and CSV"]
+    Export --> Pages["GitHub Pages · static explorer"]
+    Views --> DF["DataFusion"]
+    DF --> Report["Quarto HTML report"]
+```
+
+The Rust validator separates invalid records before PostgreSQL reconciles each year. PostGIS joins county geography to the summaries. The dashboard reads the warehouse directly. GitHub Pages only reads exported public files and screenshots. To refresh the public tables after loading the full 2015–2025 series, run `./export-pages` and review the files under `docs/` before publishing.
+
 ## Explore the data
 
 After setup, open [the local dashboard](http://127.0.0.1:3839). For an existing installation run `./compose up -d dashboard` to start it and `./compose down` to stop it while preserving the database.
@@ -40,3 +68,7 @@ To reproduce the full lab use `./fetch` then `./load` without arguments. Restart
 ```
 
 The dashboard test assumes the 2025 US snapshot. Open `out/atlas.html` after rendering. See [private hosting](deploy/README.md).
+
+## License and sources
+
+The [MIT license](LICENSE) covers original software and documentation. EPA AirData, Census boundaries, and third-party libraries retain their own terms and attribution. This independent project has no agency endorsement.

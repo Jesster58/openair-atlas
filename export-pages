@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Export only public aggregates. Keep raw loads and operational metadata private.
+set -euo pipefail
+cd "$(dirname "$0")"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+./db -Atc "SELECT json_agg(x) FROM (
+ SELECT label,days_reported,days_usg_plus,median_aqi,max_aqi
+ FROM mart.county_year JOIN mart.county USING (geoid)
+ WHERE year=2025 AND data_through='2025-12-31' ORDER BY stusps,label
+) x" | sed 's/ *$//' > "$tmp/counties.json"
+./db -c "COPY (SELECT stusps,year,sum(days_reported) AS reported,
+ sum(days_usg_plus) AS above_100,round(100.0*sum(days_usg_plus)/sum(days_reported),2) AS percent
+ FROM mart.county_year JOIN mart.county USING (geoid)
+ WHERE stusps IN ('CA','OR','WA') AND year BETWEEN 2015 AND 2025
+ GROUP BY stusps,year ORDER BY stusps,year) TO STDOUT CSV HEADER" > "$tmp/comparison.csv"
+grep -q days_reported "$tmp/counties.json"
+test "$(wc -l < "$tmp/comparison.csv")" -eq 34
+mv "$tmp/counties.json" "$tmp/comparison.csv" docs/
