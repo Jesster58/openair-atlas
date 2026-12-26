@@ -7,3 +7,6 @@
 /out/
 *.tmp
 .Rhistory
+
+*.log
+.env

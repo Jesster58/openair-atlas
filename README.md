@@ -2,9 +2,9 @@
 
 Explore daily county AQI from [EPA AirData](https://aqs.epa.gov/aqsweb/airdata/download_files.html). The map uses [2020 Census cartographic boundaries](https://www2.census.gov/geo/tiger/GENZ2020/shp/cb_2020_us_county_20m.zip) so Connecticut county identifiers align with the EPA files. Personal research project using public environmental measurements only.
 
-## Start here
+## Explore the data
 
-Open [the local dashboard](http://127.0.0.1:3839). For an existing installation run `./compose up -d dashboard` to start it and `./compose down` to stop it while preserving the database. The old R lab can coexist on 3838.
+After setup, open [the local dashboard](http://127.0.0.1:3839). For an existing installation run `./compose up -d dashboard` to start it and `./compose down` to stop it while preserving the database.
 
 1. Select 2025 and days above AQI 100. The coverage cutoff hides sparsely observed counties. Gray does not imply clean air. Pan to Alaska, Hawaii or Puerto Rico as needed.
 2. Click a reporting county, open County and compare the time series with the calendar. Download the underlying CSV. Blank dates are missing, not zero.
@@ -17,6 +17,8 @@ Open [the local dashboard](http://127.0.0.1:3839). For an existing installation 
 On Linux install Bash, curl, openssl, Cargo, and Docker with Compose or rootless Podman with the Docker Compose plugin. The compose wrapper respects DOCKER_HOST. Start with one year for a smaller demo.
 
 ```bash
+git clone https://github.com/Jesster58/openair-atlas.git
+cd openair-atlas
 ./fetch 2025
 ./load data/raw/daily_aqi_by_county_2025.zip
 ./compose up -d dashboard
@@ -37,4 +39,4 @@ To reproduce the full lab use `./fetch` then `./load` without arguments. Restart
 ./render
 ```
 
-The dashboard test assumes the 2025 US snapshot. Open [the HTML report](out/atlas.html) after rendering. See [private hosting](deploy/README.md).
+The dashboard test assumes the 2025 US snapshot. Open `out/atlas.html` after rendering. See [private hosting](deploy/README.md).

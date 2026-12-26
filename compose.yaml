@@ -53,21 +53,14 @@ services:
     networks: [backend, frontend]
     restart: unless-stopped
 
-  # One-shot tool container: ogr2ogr for county shapes, Quarto for reports.
+  # One-shot tool container: ogr2ogr for county shapes.
   tools:
     image: docker.io/rocker/geospatial:4.5.2
     profiles: [tools]
     user: "1000:1000"
-    environment:
-      PGHOST: db
-      PGDATABASE: atlas
-      PGUSER: atlas_reader
-      ATLAS_PASSWORD_FILE: /run/secrets/reader_password
-      HOME: /tmp
-    secrets: [reader_password]
     working_dir: /work
     volumes:
-      - .:/work
+      - ./data/raw:/work/data/raw:ro
     networks: [backend]
 
 secrets:
