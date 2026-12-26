@@ -22,10 +22,10 @@ services:
       - -c
       - effective_cache_size=2GB
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d atlas"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d atlas"]
       interval: 2s
       timeout: 3s
-      retries: 30
+      retries: 90
     volumes:
       - pgdata:/var/lib/postgresql/data
     networks: [backend]
