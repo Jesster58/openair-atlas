@@ -1,0 +1,85 @@
+name: openair
+
+# Two networks: "backend" has no route out, so PostgreSQL can't reach (or be reached from)
+# anything except the dashboard. The dashboard also joins "frontend" so its port can be
+# published, and publishes only on loopback. Use Tailscale Serve or SSH forwarding to view it
+# from another machine; never bind these to 0.0.0.0.
+services:
+  db:
+    image: docker.io/postgis/postgis:17-3.5-alpine
+    environment:
+      POSTGRES_DB: atlas
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets: [postgres_password, reader_password]
+    command:
+      - postgres
+      - -c
+      - shared_buffers=${ATLAS_SHARED_BUFFERS:-512MB}
+      - -c
+      - work_mem=32MB
+      - -c
+      - maintenance_work_mem=256MB
+      - -c
+      - effective_cache_size=2GB
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d atlas"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [backend]
+    shm_size: 256mb
+    restart: unless-stopped
+
+  dashboard:
+    image: docker.io/rocker/geospatial:4.5.2
+    depends_on:
+      db:
+        condition: service_healthy
+    user: "1000:1000"
+    working_dir: /app
+    environment:
+      PGHOST: db
+      PGDATABASE: atlas
+      PGUSER: atlas_reader
+      ATLAS_PASSWORD_FILE: /run/secrets/reader_password
+    secrets: [reader_password]
+    command: ["Rscript", "-e", "shiny::runApp('.', host = '0.0.0.0', port = 3838, launch.browser = FALSE)"]
+    ports:
+      - "127.0.0.1:${ATLAS_PORT:-3839}:3838"
+    volumes:
+      - ./dashboard:/app:ro
+    networks: [backend, frontend]
+    restart: unless-stopped
+
+  # One-shot tool container: ogr2ogr for county shapes, Quarto for reports.
+  tools:
+    image: docker.io/rocker/geospatial:4.5.2
+    profiles: [tools]
+    user: "1000:1000"
+    environment:
+      PGHOST: db
+      PGDATABASE: atlas
+      PGUSER: atlas_reader
+      ATLAS_PASSWORD_FILE: /run/secrets/reader_password
+      HOME: /tmp
+    secrets: [reader_password]
+    working_dir: /work
+    volumes:
+      - .:/work
+    networks: [backend]
+
+secrets:
+  postgres_password:
+    file: ./secrets/postgres_password
+  reader_password:
+    file: ./secrets/reader_password
+
+networks:
+  backend:
+    internal: true
+  frontend: {}
+
+volumes:
+  pgdata:

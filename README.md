@@ -1,0 +1,40 @@
+# OpenAir Atlas
+
+Explore daily county AQI from [EPA AirData](https://aqs.epa.gov/aqsweb/airdata/download_files.html). The map uses [2020 Census cartographic boundaries](https://www2.census.gov/geo/tiger/GENZ2020/shp/cb_2020_us_county_20m.zip) so Connecticut county identifiers align with the EPA files. Personal research project using public environmental measurements only.
+
+## Start here
+
+Open [the local dashboard](http://127.0.0.1:3839). For an existing installation run `./compose up -d dashboard` to start it and `./compose down` to stop it while preserving the database. The old R lab can coexist on 3838.
+
+1. Select 2025 and days above AQI 100. The coverage cutoff hides sparsely observed counties. Gray does not imply clean air. Pan to Alaska, Hawaii or Puerto Rico as needed.
+2. Click a reporting county, open County and compare the time series with the calendar. Download the underlying CSV. Blank dates are missing, not zero.
+3. In Compare, choose up to six states. The denominator is the sum of reported county-days. Each observation has equal weight regardless of county population. Years ending before December 31 are excluded. Observation coverage varies even in completed years.
+4. National shows the pollutant that defined the daily index. June–September PM2.5 counts do not establish wildfire attribution. These data are AQI values, not raw concentrations.
+5. Data quality shows the reporting cutoff, latest annual batch counts and exclusions. In the initial extract, 4,337 records were outside US geography and 1,840 could not be matched to the county layer. Extreme values above 500 are retained as published.
+
+## Rebuild locally
+
+On Linux install Bash, curl, openssl, Cargo, and Docker with Compose or rootless Podman with the Docker Compose plugin. The compose wrapper respects DOCKER_HOST. Start with one year for a smaller demo.
+
+```bash
+./fetch 2025
+./load data/raw/daily_aqi_by_county_2025.zip
+./compose up -d dashboard
+./db -c 'TABLE mart.freshness'
+```
+
+To reproduce the full lab use `./fetch` then `./load` without arguments. Restart the dashboard after loading to refresh cached years and boundaries. The launcher generates machine-specific credentials under an ignored private directory. Never commit or transfer them. Keep the database volume and its credentials together. The map requests background tiles from CARTO in the browser.
+
+## Follow a record
+
+[The Rust validator](ingest/src/main.rs) reads compressed CSV and keeps county codes as text. It owns the duplicate index for the current file and borrows the input row for validation. Invalid rows are quarantined, and fatal errors abort before SQL staging. The loader skips unchanged SHA-256 digests. A changed file replaces a complete year, including removal of vanished keys. Never pass a partial extract as a replacement. [The merge](sql/merge.sql) rejects empty snapshots, locks by year and checks batch totals before commit.
+
+[PostGIS](sql/schema.sql) stores county polygons and date-partitioned facts. The [materialized views](sql/marts.sql) precompute map and time-series summaries. [Shiny](dashboard/app.R) uses a read-only role. The separate [report pipeline](render) exports annual summaries, joins them with DataFusion, then renders a self-contained Quarto report using Podman. Set DATAFUSION_CLI to the absolute executable path if using a different checkout.
+
+```bash
+(cd ingest && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked)
+./test
+./render
+```
+
+The dashboard test assumes the 2025 US snapshot. Open [the HTML report](out/atlas.html) after rendering. See [private hosting](deploy/README.md).

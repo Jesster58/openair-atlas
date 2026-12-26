@@ -1,0 +1,38 @@
+---
+title: "OpenAir Atlas"
+subtitle: "County air quality across the United States"
+format:
+  html:
+    embed-resources: true
+    theme: flatly
+execute:
+  echo: false
+  warning: false
+---
+
+```{r}
+library(ggplot2)
+x <- read.csv("annual.csv")
+full <- subset(x, substr(through,6,10)=="12-31")
+```
+
+EPA AirData observations through **`r max(x$through)`**. This snapshot includes **`r format(sum(x$observations), big.mark=",")`** reported county-days. Only calendar years with records through December 31 appear in the chart.
+
+## How frequently did AQI exceed 100?
+
+```{r}
+ggplot(full,aes(factor(year),100*high/observations)) +
+  geom_col(fill="#12665d",width=0.72) +
+  labs(x=NULL,y="Percent of reporting county-days above 100") +
+  theme_minimal(base_size=13)
+```
+
+## Coverage and observations
+
+```{r}
+knitr::kable(x, col.names=c("Year","Through","Counties","County-days","AQI > 100","PM2.5¹","Ozone¹"),format.args=list(big.mark=","))
+```
+
+¹ Days above 100 with the indicated defining pollutant. Other pollutants also contribute. These are counts of observations, not concentrations or estimates of population exposure. Missing county-days are excluded. Monitor coverage varies over time, so this comparison cannot establish a trend in individual exposure or identify wildfire causes.
+
+Source: [EPA AirData](https://aqs.epa.gov/aqsweb/airdata/download_files.html), daily county AQI matched to 2020 Census county boundaries.

@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# Validate and load EPA files into the warehouse, then rebuild the marts.
+#   ./load                         # every data/raw/daily_aqi_by_county_*.zip
+#   ./load data/raw/daily_aqi_by_county_2024.zip
+#   FORCE=1 ./load ...             # reload even if the file's SHA-256 is unchanged
+set -euo pipefail
+cd "$(dirname "$0")"
+
+# Generated once per machine, readable only by you, never committed.
+# The directory is private (0700); files are 0644 so container users (postgres, shiny) can
+# read the bind-mounted copies.
+mkdir -p secrets && chmod 700 secrets
+for s in postgres_password reader_password; do
+    [[ -s secrets/$s ]] || openssl rand -hex 24 > "secrets/$s"
+    chmod 644 "secrets/$s"
+done
+
+# Build the validator. Use local cargo if present, otherwise a throwaway Rust container,
+# so a server without a Rust toolchain can still run the pipeline.
+checker=ingest/target/release/aqi-check
+if command -v cargo >/dev/null; then
+    cargo build --quiet --release --locked --manifest-path ingest/Cargo.toml
+elif [[ ! -x $checker || ingest/src/main.rs -nt $checker ]]; then
+    engine=$(command -v docker || command -v podman)
+    "$engine" run --rm -u "$(id -u):$(id -g)" -e CARGO_HOME=/src/target/.cargo -v "$PWD/ingest:/src:Z" -w /src \
+        docker.io/library/rust:1-slim cargo build --quiet --release --locked
+fi
+
+./compose up -d --wait db
+./db < sql/schema.sql
+
+if [[ $(./db -tAc 'SELECT count(*) FROM core.dim_county') == 0 ]]; then
+    echo "loading county boundaries"
+    ./compose run --rm --no-deps -T tools ogr2ogr -f PGDump /vsistdout/ \
+        /vsizip/data/raw/cb_2020_us_county_20m.zip/cb_2020_us_county_20m.shp \
+        -nln stage_county -lco SCHEMA=etl -lco CREATE_SCHEMA=OFF -lco DROP_TABLE=IF_EXISTS \
+        -lco GEOMETRY_NAME=geom -lco SPATIAL_INDEX=NONE -nlt PROMOTE_TO_MULTI -t_srs EPSG:4326 |
+        ./db >/dev/null
+    ./db -v vintage=2020 < sql/counties.sql
+fi
+
+files=("$@")
+if ((${#files[@]} == 0)); then
+    shopt -s nullglob
+    files=(data/raw/daily_aqi_by_county_*.zip)
+fi
+((${#files[@]})) || { echo "No EPA files. Run ./fetch first." >&2; exit 1; }
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+for f in "${files[@]}"; do
+    name=${f##*/}
+    year=${name//[!0-9]/}
+    [[ $name =~ ^daily_aqi_by_county_[0-9]{4}\.zip$ ]] || { echo "$name: expected daily_aqi_by_county_YYYY.zip" >&2; exit 1; }
+    sha=$(sha256sum "$f" | cut -d' ' -f1)
+    known=$(./db -tAc "SELECT sha256 FROM etl.source_file WHERE source_file = '$name'")
+    if [[ $known == "$sha" && -z ${FORCE:-} ]]; then
+        echo "$name: unchanged since last load, skipped"
+        continue
+    fi
+    # Never feed partial output to psql: validate to files first, load only on success.
+    if ! "$checker" --rejects "$tmp/rejects.csv" "$f" > "$tmp/clean.csv" 2> "$tmp/summary"; then
+        cat "$tmp/summary" >&2
+        exit 1
+    fi
+    cat "$tmp/summary"
+    {
+        cat sql/stage.sql "$tmp/clean.csv"
+        printf '\\.\nCOPY stage_reject FROM STDIN WITH (FORMAT csv, HEADER true);\n'
+        cat "$tmp/rejects.csv"
+        printf '\\.\n'
+        cat sql/merge.sql
+    } | ./db -v source_file="$name" -v sha256="$sha" -v data_year="$year"
+done
+
+echo "rebuilding marts"
+./db < sql/marts.sql
+./db -c 'TABLE mart.freshness'

@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Download EPA AirData daily county AQI files and the Census county boundaries.
+# Re-running only re-downloads files the server says changed (If-Modified-Since),
+# and ./load skips any file whose SHA-256 is already in the warehouse.
+#   ./fetch            # 2015 through the current year
+#   ./fetch 2023 2024  # specific years
+set -euo pipefail
+cd "$(dirname "$0")"
+mkdir -p data/raw
+years=("$@")
+if ((${#years[@]} == 0)); then
+    mapfile -t years < <(seq 2015 "$(date +%Y)")
+fi
+get() {
+    local url=$1 out=data/raw/${1##*/}
+    if [[ -s $out ]]; then
+        curl -fsSL --retry 3 -z "$out" -o "$out.tmp" "$url" || return 1
+        if [[ -s $out.tmp ]]; then mv "$out.tmp" "$out"; echo "updated  $out"; else rm -f "$out.tmp"; echo "current  $out"; fi
+    else
+        curl -fsSL --retry 3 -o "$out.tmp" "$url" && mv "$out.tmp" "$out" && echo "fetched  $out"
+    fi
+}
+# 2020 boundaries on purpose: EPA still reports Connecticut by its eight historical
+# counties, which the Census replaced with planning regions from 2022 on.
+get https://www2.census.gov/geo/tiger/GENZ2020/shp/cb_2020_us_county_20m.zip
+for y in "${years[@]}"; do
+    get "https://aqs.epa.gov/aqsweb/airdata/daily_aqi_by_county_$y.zip" || echo "missing  $y (not published yet?)" >&2
+done

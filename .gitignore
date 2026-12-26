@@ -1,0 +1,9 @@
+/data/raw/
+/secrets/
+/ingest/target/
+/report/_output/
+/report/*_files/
+/report/*.html
+/out/
+*.tmp
+.Rhistory

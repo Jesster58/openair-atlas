@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+exec ./compose exec -T db psql -X -q -U postgres -d atlas -v ON_ERROR_STOP=1 "$@"
