@@ -13,6 +13,7 @@ execute:
 ```{r}
 library(ggplot2)
 x <- read.csv("annual.csv")
+peaks <- read.csv("windows.csv")
 full <- subset(x, substr(through,6,10)=="12-31")
 ```
 
@@ -34,5 +35,21 @@ knitr::kable(x, col.names=c("Year","Through","Counties","County-days","AQI > 100
 ```
 
 ¹ Days above 100 with the indicated defining pollutant. Other pollutants also contribute. These are counts of observations, not concentrations or estimates of population exposure. Missing county-days are excluded. Monitor coverage varies over time, so this comparison cannot establish a trend in individual exposure or identify wildfire causes.
+
+## Which seven days had the highest share above 100?
+
+Each row shows the seven consecutive dates with the highest share of reported county-days above AQI 100 within that year. The calculation pools observations across all seven days. Ties go to the earliest period. Years without a complete week are omitted. The latest year may be partial.
+
+```{r}
+if (nrow(peaks)) {
+  peaks$share <- sprintf("%.2f%%", 100 * peaks$high / peaks$observations)
+  knitr::kable(peaks, col.names=c("Year", "Start", "End", "County-days", "AQI > 100", "Share"),
+               format.args=list(big.mark=","))
+} else {
+  cat("No seven-day period has enough data.")
+}
+```
+
+The embedded DataFusion engine reads daily Parquet partitions and computes both tables before Quarto renders this document.
 
 Source: [EPA AirData](https://aqs.epa.gov/aqsweb/airdata/download_files.html), daily county AQI matched to 2020 Census county boundaries.

@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Independent comparison with the original PostgreSQL dashboard marts.
+set -euo pipefail
+cd "$(dirname "$0")"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+./db >"$tmp/annual.csv" <<'SQL'
+COPY (
+ WITH base AS (
+   SELECT year, max(data_through) AS through, count(*) AS counties,
+          sum(days_reported) AS observations, sum(days_usg_plus) AS high
+   FROM mart.county_year GROUP BY year
+ ), causes AS (
+   SELECT extract(year FROM obs_date)::int AS year,
+          sum(counties_usg_plus_pm25) AS pm25, sum(counties_usg_plus_ozone) AS ozone
+   FROM mart.national_day GROUP BY 1
+ )
+ SELECT base.*, pm25, ozone FROM base JOIN causes USING (year) ORDER BY year
+) TO STDOUT CSV HEADER;
+SQL
+./db >"$tmp/windows.csv" <<'SQL'
+COPY (
+ WITH periods AS (
+   SELECT extract(year FROM d.obs_date)::int AS year, d.obs_date AS start_date,
+          d.obs_date+6 AS end_date, sum(n.counties_reporting) AS observations,
+          sum(n.counties_usg_plus) AS high
+   FROM mart.national_day d JOIN mart.national_day n
+     ON n.obs_date BETWEEN d.obs_date AND d.obs_date+6
+   WHERE extract(year FROM d.obs_date)=extract(year FROM d.obs_date+6)
+   GROUP BY d.obs_date HAVING count(*)=7
+ )
+ SELECT DISTINCT ON (year) * FROM periods
+ ORDER BY year, high::double precision/observations DESC, start_date
+) TO STDOUT CSV HEADER;
+SQL
+for file in annual.csv windows.csv; do
+    diff -u "$tmp/$file" "out/$file"
+    echo "$file matches PostgreSQL"
+done

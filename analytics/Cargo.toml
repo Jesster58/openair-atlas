@@ -1,0 +1,20 @@
+[package]
+name = "atlas-analytics"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[dependencies]
+anyhow = "1"
+datafusion = { version = "56", default-features = false, features = ["parquet", "sql", "datetime_expressions"] }
+dbase = "0.7"
+futures = "0.3"
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+opt-level = 2

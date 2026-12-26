@@ -1,11 +1,26 @@
 #!/usr/bin/env bash
+# Run the report from raw archives, or reuse an existing Parquet snapshot.
 set -euo pipefail
 cd "$(dirname "$0")"
+. deploy/engine.sh
+pull=missing
+case "$*" in
+    '') ./lake; prepare_engine --offline ;;
+    --offline) pull=never; prepare_engine --offline ;;
+    *) echo "usage: ./render [--offline]" >&2; exit 2 ;;
+esac
+compgen -G 'data/parquet/year=*/observations.parquet' >/dev/null || {
+    echo "No partitions. Run ./fetch and ./lake first." >&2
+    exit 1
+}
 mkdir -p out
+exec 9>data/parquet/.lock
+flock 9
+"$engine" report data/parquet out
 cp report/atlas.qmd out/
-./db -c "COPY (SELECT year,max(data_through) AS through,count(*) AS counties,sum(days_reported) AS observations,sum(days_usg_plus) AS high FROM mart.county_year GROUP BY year ORDER BY year) TO STDOUT WITH CSV HEADER" > out/base.csv
-./db -c "COPY (SELECT extract(year from obs_date)::int AS year,sum(counties_usg_plus_pm25) AS pm25,sum(counties_usg_plus_ozone) AS ozone FROM mart.national_day GROUP BY 1 ORDER BY 1) TO STDOUT WITH CSV HEADER" > out/causes.csv
-cd out
-cli=${DATAFUSION_CLI:-$HOME/Projects/contributions/datafusion/target/debug/datafusion-cli}
-"$cli" -q --format csv -c "SELECT b.*, c.pm25, c.ozone FROM 'base.csv' b JOIN 'causes.csv' c ON b.year=c.year ORDER BY b.year" > annual.csv
-podman run --rm --network none --userns=keep-id -e HOME=/tmp -v "$PWD:/work" -w /work docker.io/rocker/geospatial:4.5.2 quarto render atlas.qmd --quiet
+if command -v podman >/dev/null; then
+    runtime=(podman run --userns=keep-id)
+else
+    runtime=(docker run --user "$(id -u):$(id -g)")
+fi
+"${runtime[@]}" --pull="$pull" --rm --network none -e HOME=/tmp -v "$PWD/out:/work" -w /work docker.io/rocker/geospatial:4.5.2 quarto render atlas.qmd --quiet

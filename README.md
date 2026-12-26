@@ -24,11 +24,27 @@ flowchart TD
     Facts --> Shiny
     Views --> Export["Public aggregates · JSON and CSV"]
     Export --> Pages["GitHub Pages · static explorer"]
-    Views --> DF["DataFusion"]
+    Rust --> Match["DataFusion · county semi join"]
+    Census --> Match
+    Match --> Lake["Zstandard Parquet · one partition per year"]
+    Lake --> DF["Embedded DataFusion · annual and rolling SQL"]
     DF --> Report["Quarto HTML report"]
 ```
 
 The Rust validator separates invalid records before PostgreSQL reconciles each year. PostGIS joins county geography to the summaries. The dashboard reads the warehouse directly. GitHub Pages only reads exported public files and screenshots. To refresh the public tables after loading the full 2015–2025 series, run `./export-pages` and review the files under `docs/` before publishing.
+
+## Run the report without a database
+
+On Linux with Rust 1.95 or newer, Bash, curl, flock, and either Docker or Podman, run:
+
+```bash
+./fetch 2025
+./render
+```
+
+Open `out/atlas.html`. The first build compiles DataFusion and pulls the Quarto image. Later runs reuse unchanged partitions. Use `./render --offline` to query already built Parquet with cached dependencies and image, even without the original ZIPs. For a full timeline use `./fetch` without a year, then `./render`. The report reads all partitions present.
+
+[Walk through the Rust and SQL pipeline](analytics/README.md) · [Annual SQL](analytics/src/annual.sql) · [Rolling window SQL](analytics/src/windows.sql)
 
 ## Explore the data
 
@@ -59,12 +75,14 @@ To reproduce the full lab use `./fetch` then `./load` without arguments. Restart
 
 [The Rust validator](ingest/src/main.rs) reads compressed CSV and keeps county codes as text. It owns the duplicate index for the current file and borrows the input row for validation. Invalid rows are quarantined, and fatal errors abort before SQL staging. The loader skips unchanged SHA-256 digests. A changed file replaces a complete year, including removal of vanished keys. Never pass a partial extract as a replacement. [The merge](sql/merge.sql) rejects empty snapshots, locks by year and checks batch totals before commit.
 
-[PostGIS](sql/schema.sql) stores county polygons and date-partitioned facts. The [materialized views](sql/marts.sql) precompute map and time-series summaries. [Shiny](dashboard/app.R) uses a read-only role. The separate [report pipeline](render) exports annual summaries, joins them with DataFusion, then renders a self-contained Quarto report using Podman. Set DATAFUSION_CLI to the absolute executable path if using a different checkout.
+[PostGIS](sql/schema.sql) stores county polygons and date-partitioned facts. The [materialized views](sql/marts.sql) precompute map and time-series summaries. [Shiny](dashboard/app.R) uses a read-only role. The [report pipeline](render) independently validates those same archives and runs analytical SQL in Rust. Running the dashboard alone requires no DataFusion build. When the warehouse and report cover the same snapshots, compare both outputs with `./reconcile`.
 
 ```bash
 (cd ingest && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked)
+(cd analytics && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked)
 ./test
 ./render
+./reconcile
 ```
 
 The dashboard test assumes the 2025 US snapshot. Open `out/atlas.html` after rendering. See [private hosting](deploy/README.md).

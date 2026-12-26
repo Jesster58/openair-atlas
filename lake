@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Build or replace complete yearly partitions from the existing EPA snapshots.
+set -euo pipefail
+cd "$(dirname "$0")"
+census=data/raw/cb_2020_us_county_20m.zip
+root=data/parquet
+mkdir -p "$root" out
+exec 9>"$root/.lock"
+flock 9
+files=("$@")
+if (( ! ${#files[@]} )); then
+    shopt -s nullglob
+    files=(data/raw/daily_aqi_by_county_*.zip)
+fi
+(( ${#files[@]} )) || { echo 'No EPA snapshots. Run ./fetch first.' >&2; exit 1; }
+. deploy/engine.sh
+prepare_engine
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+# Rebuild when either the source data, validation rules, or physical schema changes.
+rules=$(sha256sum "$census" ingest/{src/main.rs,Cargo.toml,Cargo.lock} analytics/{src/main.rs,Cargo.toml,Cargo.lock})
+for f in "${files[@]}"; do
+    name=${f##*/}
+    [[ $name =~ ^daily_aqi_by_county_([0-9]{4})\.zip$ ]] || { echo "Unexpected EPA filename: $name" >&2; exit 1; }
+    year=${BASH_REMATCH[1]}
+    dest=$root/year=$year
+    source_hash=$(sha256sum "$f")
+    key=$(printf '%s\n%s\n' "$rules" "$source_hash" | sha256sum | cut -d' ' -f1)
+    if [[ -z ${FORCE:-} && -s $dest/observations.parquet && -f $dest/.source ]] &&
+       [[ $(<"$dest/.source") == "$key $(sha256sum "$dest/observations.parquet")" ]]; then
+        echo "$year: unchanged"
+        continue
+    fi
+    "$checker" --rejects "$tmp/rejects.csv" "$f" > "$tmp/clean.csv"
+    # Invalidate the marker before replacing the file. A failed run can always retry.
+    rm -f "$dest/.source"
+    "$engine" partition "$tmp/clean.csv" "$census" "$dest"
+    mv "$tmp/rejects.csv" "out/rejects-$year.csv"
+    printf '%s %s\n' "$key" "$(sha256sum "$dest/observations.parquet")" > "$dest/.source"
+done
