@@ -16,3 +16,15 @@ Run `./test` on a loaded installation. For browser testing use a desktop viewpor
 Before claiming conformance, manually verify focus order and visibility, zoom, text spacing, chart alternatives, and announcements during updates with screen readers on desktop and mobile. Include map controls, downloads, error states and keyboard-only operation.
 
 [Report an accessibility issue](https://github.com/Jesster58/openair-atlas/issues) with the view, browser, and steps to reproduce. Omit personal details and private URLs.
+
+### Keyboard regression check
+
+With Chromium installed and the dashboard running, run the following from the repository root. The optional test checks skip navigation, keyboard activation, focus transfer, the chart, and theme persistence on reload.
+
+```bash
+tools=$(mktemp -d)
+npm install --prefix "$tools" playwright-core
+NODE_PATH="$tools/node_modules" node tests/navigation.cjs
+```
+
+Set `CHROMIUM` if Chromium is outside `/usr/bin/chromium`. Set `ATLAS_URL` for a different dashboard address.

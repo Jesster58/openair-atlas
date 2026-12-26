@@ -18,7 +18,8 @@ mode.onclick = () => {
 preference.onchange = e => { if (!saved) theme(e.matches); };
 
 function showView(focus) {
-  const id = document.querySelector('.view:target')?.id || 'overview';
+  const target = document.getElementById(location.hash.slice(1));
+  const id = target?.classList.contains('view') ? target.id : 'overview';
   document.querySelectorAll('.view').forEach(v => v.hidden = v.id !== id);
   document.querySelectorAll('nav a').forEach(a => {
     if (a.hash === '#' + id) a.setAttribute('aria-current', 'page');
