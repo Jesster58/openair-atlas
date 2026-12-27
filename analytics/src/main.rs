@@ -105,11 +105,30 @@ async fn report(root: &str, out: &Path) -> Result<()> {
         ParquetReadOptions::default().table_partition_cols(vec![("year".into(), DataType::Int32)]);
     ctx.register_parquet("observations", root, options).await?;
     fs::create_dir_all(out)?;
-    for (name, sql) in [
+    let mut queries = vec![
         ("annual.csv", include_str!("annual.sql")),
         ("windows.csv", include_str!("windows.sql")),
-    ] {
-        // Only one result row per year crosses the boundary into R.
+    ];
+    // The optional PostGIS export sits beside the lake, outside its partition tree.
+    let coverage = Path::new(root).with_file_name("hms.csv");
+    if coverage.try_exists()? {
+        let schema = Schema::new(vec![
+            Field::new("day", DataType::Date32, false),
+            Field::new("geoid", DataType::Utf8, false),
+            Field::new("fraction", DataType::Float64, false),
+        ]);
+        ctx.register_csv(
+            "hms",
+            coverage.to_str().context("invalid HMS path")?,
+            CsvReadOptions::new().schema(&schema),
+        )
+        .await?;
+        queries.push(("smoke.csv", include_str!("smoke.sql")));
+    } else if out.join("smoke.csv").try_exists()? {
+        fs::remove_file(out.join("smoke.csv"))?;
+    }
+    for (name, sql) in queries {
+        // Only aggregates cross the boundary into R.
         let frame = ctx.sql(sql).await?;
         let schema = frame.schema().as_arrow().clone();
         let batches = frame.collect().await?;

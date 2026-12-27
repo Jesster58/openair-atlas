@@ -17,6 +17,11 @@ flowchart TD
     Merge --> Facts["Daily AQI facts · year partitions"]
     Merge --> Reject
     Census["US Census boundaries"] --> Geo["PostGIS county geometry"]
+    NOAA["NOAA HMS daily smoke maps"] --> Plumes["PostGIS · daily plume union"]
+    Geo --> Plumes
+    Plumes --> Exposure["County area under mapped smoke"]
+    Exposure --> Shiny
+    Exposure --> DF
     Geo --> Views["Materialized reporting views"]
     Facts --> Views
     Views --> Shiny["Read-only Shiny dashboard"]
@@ -45,6 +50,27 @@ On Linux with Rust 1.95 or newer, Bash, curl, flock, and either Docker or Podman
 Open `out/atlas.html`. The first build compiles DataFusion and pulls the Quarto image. Later runs reuse unchanged partitions. Use `./render --offline` to query already built Parquet with cached dependencies and image, even without the original ZIPs. For a full timeline use `./fetch` without a year, then `./render`. The report reads all partitions present.
 
 [Walk through the Rust and SQL pipeline](analytics/README.md) · [Annual SQL](analytics/src/annual.sql) · [Rolling window SQL](analytics/src/windows.sql)
+
+## Investigate smoke events
+
+With the warehouse loaded, add the [NOAA HMS daily smoke archive](https://satepsanone.nesdis.noaa.gov/pub/FIRE/web/HMS/Smoke_Polygons/Shapefile/). These steps are optional.
+
+```bash
+./fetch-smoke
+./load-smoke
+./db < tests/smoke.sql
+./compose restart dashboard
+./render
+./reconcile
+```
+
+The default sample covers September 2020, June 2023 and July–August 2025. For another inclusive interval use `./fetch-smoke 2023-06-01 2023-06-08`. The loader processes all downloaded archives. Match the years in your EPA load. Use `FORCE=1 ./fetch-smoke` to redownload the default dates and `FORCE=1 ./load-smoke` to rebuild cached geometry. Missing archives are never interpreted as clear skies.
+
+Open **Smoke**, choose June 29, 2023, then compare June 2. The colored plumes represent satellite-observed smoke. Dots show reporting counties above AQI 100 by defining pollutant. Play advances through consecutive dates and stops at gaps. Choose a state to filter the dots, table and CSV. The plume layer remains regional. The table gives exact readings without requiring map interaction.
+
+[PostGIS](sql/smoke.sql) splits geometries crossing the antimeridian, projects to equal-area EPSG:6933, unions overlapping plumes and divides intersected area by county polygon area. Any positive area counts as mapped. A county is counted once per reporting date. [DataFusion](analytics/src/smoke.sql) joins the portable `data/hms.csv` export to Parquet by date and five-digit county identifier. `out/smoke.csv` includes only groups with observations.
+
+The comparison uses the HMS file date and EPA local observation date. Satellite smoke may be aloft and a missing detection does not guarantee clean air. Weather, geography and monitoring coverage also vary. These selected dates cannot establish a causal effect. The regional notices linked on June 29, 2023 and August 1, 2025 provide independent context.
 
 ## Explore the data
 

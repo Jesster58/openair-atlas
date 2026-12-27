@@ -33,7 +33,21 @@ COPY (
  ORDER BY year, high::double precision/observations DESC, start_date
 ) TO STDOUT CSV HEADER;
 SQL
-for file in annual.csv windows.csv; do
+files=(annual.csv windows.csv)
+if [[ -f data/hms.csv ]]; then
+    files+=(smoke.csv)
+    ./db >"$tmp/smoke.csv" <<'SQL'
+COPY (
+ SELECT f.obs_date, CASE WHEN s.fraction>0 THEN 'Mapped' ELSE 'None mapped' END AS coverage,
+        count(*) AS reporting, count(*) FILTER (WHERE aqi>100) AS high,
+        count(*) FILTER (WHERE aqi>100 AND p.code='PM2.5') AS pm25,
+        count(*) FILTER (WHERE aqi>100 AND p.code='Ozone') AS ozone
+ FROM mart.smoke_coverage s JOIN core.fact_daily_aqi f ON f.geoid=s.geoid AND f.obs_date=s.day
+ JOIN core.dim_parameter p USING(parameter_id) GROUP BY 1,2 ORDER BY 1,2
+) TO STDOUT CSV HEADER;
+SQL
+fi
+for file in "${files[@]}"; do
     diff -u "$tmp/$file" "out/$file"
     echo "$file matches PostgreSQL"
 done

@@ -95,3 +95,27 @@ reject_reasons <- function() {
          JOIN etl.load_batch b ON b.batch_id = r.batch_id
          GROUP BY r.reason ORDER BY rows DESC"))
 }
+
+# Smoke is optional. A deployment with only EPA files still starts normally.
+smoke_dates <- function() {
+  if (!q("SELECT to_regclass('mart.smoke_coverage') IS NOT NULL AS loaded")$loaded)
+    return(character())
+  as.character(q("SELECT day FROM core.hms_day ORDER BY day")$day)
+}
+
+smoke_readings <- function(day) {
+  q("SELECT c.label, c.stusps, s.geoid, s.fraction, f.aqi, p.code AS pollutant,
+            ST_X(ST_PointOnSurface(c.geom)) AS lon, ST_Y(ST_PointOnSurface(c.geom)) AS lat
+     FROM mart.smoke_coverage s JOIN mart.county c USING(geoid)
+     JOIN core.fact_daily_aqi f ON f.geoid=s.geoid AND f.obs_date=s.day
+     JOIN core.dim_parameter p USING(parameter_id)
+     WHERE s.day=$1::date AND f.obs_date=$1::date ORDER BY f.aqi DESC,c.label",list(day))
+}
+
+smoke_shapes <- function(day) {
+  statement <- DBI::sqlInterpolate(atlas_con(),
+    "SELECT density,geom FROM core.hms_plume WHERE day=?day::date
+     ORDER BY CASE density WHEN 'Light' THEN 1 WHEN 'Medium' THEN 2 ELSE 3 END",
+    day=day)
+  sf::st_read(atlas_con(),query=as.character(statement),quiet=TRUE)
+}

@@ -40,7 +40,8 @@ results <- function(id, title) div(class = "scroll", role = "region", tabindex =
 values <- function(title, ...) tags$details(tags$summary(title), ...)
 view <- function(id, title, ...) tags$section(id = id, class = "view",
   hidden = if (id != "overview") "hidden", h1(tabindex = "-1", title), ...)
-tabs <- c(Map="overview", County="local", Compare="compare", National="nation", "Data quality"="quality")
+hms_days <- smoke_dates()
+tabs <- c(Map="overview", Smoke="smoke", County="local", Compare="compare", National="nation", "Data quality"="quality")
 ui <- bootstrapPage(
   theme = bs_theme(version = 5),
   tags$head(tags$title("OpenAir Atlas | US air quality"),
@@ -88,6 +89,22 @@ ui <- bootstrapPage(
         results("national_rows","National daily counts"),results("annual_rows","National annual totals")),
       grid(sheet("Worst days nationwide",results("worst_days","Highest daily counts")),
            sheet("County-days above 100 by year",plotOutput("by_year",height=300)))),
+    view("smoke","Smoke and air quality",
+      if (!length(hms_days)) p("No NOAA archive loaded. Run ./fetch-smoke and ./load-smoke, then restart the dashboard.") else tagList(
+        div(class="controls",
+            pick("hms_day","NOAA archive date",hms_days,if ("2023-06-29" %in% hms_days) "2023-06-29" else hms_days[1]),
+            pick("hms_state","Reporting area",c("All states and territories"="*",states_list)),
+            tags$button(type="button",class="btn",id="hms_play",`aria-pressed`="false","Play daily maps"),
+            downloadButton("hms_csv","County CSV",icon=NULL)),
+        div(role="status",uiOutput("hms_summary")),
+        div(class="sheet geo",leafletOutput("hms_map",height="53vh"),
+          div(class="credit",textOutput("hms_layers"),"Purple shading shows NOAA smoke plumes. Dots mark reporting counties above AQI 100, placed inside county boundaries, not at monitor locations.")),
+        uiOutput("hms_context"),
+        sheet("How common was AQI above 100?",results("hms_compare","Rates by mapped smoke overlap"),
+          p("Overlap means a plume covered some of the county that day. A satellite can see smoke aloft. No mapped plume does not rule out smoke. These groups can also differ in weather, monitoring and other pollution sources."),
+          p("NOAA archive dates are paired with EPA local reporting dates. This comparison cannot establish a source or personal exposure."),
+          tags$a(href="https://ospo.noaa.gov/products/land/hms.html","NOAA Hazard Mapping System")),
+        values("Read county AQI, defining pollutant and mapped area", results("hms_rows","County readings and smoke coverage")))),
     view("quality","Data quality",
       uiOutput("fresh_boxes"),
       sheet("Current load per EPA file",results("batches","EPA file loads")),
@@ -113,6 +130,84 @@ server <- function(input, output, session) {
         panel.grid.major=element_line(color=if (dark()) "#395064" else "#d7e2ec"),
         plot.background=element_rect(fill=paper(),color=NA))
   }
+  # Compare only reporting counties for a date with an actual NOAA archive.
+  smoke_day <- reactive({
+    req(input$hms_day %in% hms_days)
+    smoke_readings(input$hms_day)
+  })
+  smoke <- reactive({
+    x <- smoke_day()
+    req(input$hms_state)
+    if (input$hms_state != "*") x <- x[x$stusps == input$hms_state,]
+    x
+  })
+  output$hms_summary <- renderUI({
+    x <- smoke()
+    high <- x$aqi > 100
+    pm <- high & x$pollutant=="PM2.5"
+    if (!nrow(x)) return(p("No EPA observations for this selection."))
+    tagList(h2(sprintf("%s · %d of %d reporting counties above AQI 100",input$hms_day,sum(high),nrow(x))),
+      p(sprintf("PM2.5 set the index in %d of those counties. %d of these had mapped smoke. Ozone set the index in %d and other pollutants in %d.",
+        sum(pm),sum(pm & x$fraction>0),sum(high & x$pollutant=="Ozone"),sum(high & !x$pollutant %in% c("PM2.5","Ozone")))))
+  })
+  output$hms_context <- renderUI({
+    req(input$hms_day,input$hms_state)
+    if (input$hms_day=="2023-06-29" && input$hms_state %in% c("*","PA"))
+      p(tags$a("Pennsylvania DEP attributed its June 29 alert to Canadian wildfire smoke.",
+        href="https://www.pa.gov/agencies/dep/newsroom/dep-declares-code-red-air-quality-action-day-for-fine-particulate-matter-for-june-29-2023-for-entire-state-of-pennsylvania"))
+    else if (input$hms_day=="2025-08-01" && input$hms_state %in% c("*","IA"))
+      p(tags$a("Iowa DNR reported smoke arriving from northwestern Canada on August 1.",
+        href="https://www.iowadnr.gov/news-release/2025-08-01/wildfire-smoke-continues-impact-air-quality-across-iowa"))
+  })
+  output$hms_compare <- renderTable({
+    x <- smoke()
+    do.call(rbind,lapply(c(TRUE,FALSE),function(mapped) {
+      d <- x[(x$fraction>0)==mapped,]
+      high <- d$aqi>100
+      data.frame(Group=if(mapped) "Mapped overlap" else "No mapped overlap",
+                 Reporting=nrow(d),Above100=sum(high),Share=if(nrow(d)) sprintf("%.1f%%",100*mean(high)) else "No readings",
+                 `PM2.5 > 100`=sum(high & d$pollutant=="PM2.5"),`Ozone > 100`=sum(high & d$pollutant=="Ozone"),check.names=FALSE)
+    }))
+  },digits=0)
+  hms_table <- reactive({
+    d <- smoke()
+    data.frame(Date=rep(input$hms_day,nrow(d)),County=d$label,GEOID=d$geoid,AQI=d$aqi,
+               Pollutant=d$pollutant,Plume=ifelse(d$fraction>0,"Mapped","None mapped"),
+               AreaPercent=round(d$fraction*100,3))
+  })
+  output$hms_rows <- renderTable(hms_table(),digits=3)
+  output$hms_csv <- downloadHandler(function() paste0("smoke-",input$hms_day,".csv"),
+    function(file) write.csv(hms_table(),file,row.names=FALSE))
+
+  output$hms_map <- renderLeaflet({
+    req(length(hms_days)>0)
+    leaflet(options=leafletOptions(preferCanvas=TRUE,scrollWheelZoom=FALSE,zoomSnap=.1,
+      zoomAnimation=FALSE,fadeAnimation=FALSE,minZoom=2,maxZoom=10)) |>
+      fitBounds(-126,24,-66,50)
+  })
+  # Preserve zoom while stepping through dates. Pause updates in hidden tabs.
+  output$hms_layers <- renderText({
+    d <- smoke()
+    plumes <- smoke_shapes(input$hms_day)
+    dots <- d[d$aqi>100,]
+    colors <- c("PM2.5"="#ac3800","Ozone"="#006859","Other"="#233d72")
+    shades <- c(Light="#e0d2ff",Medium="#b79bea",Heavy="#8462bd")
+    m <- leafletProxy("hms_map") |> clearShapes() |> clearMarkers() |> clearControls() |>
+      addPolygons(data=plumes,fillColor=unname(shades[plumes$density]),fillOpacity=.78,
+                  stroke=FALSE,options=pathOptions(interactive=FALSE)) |>
+      addPolygons(data=outlines,fill=FALSE,color=if(dark()) "#dee7f5" else "#304051",
+                  weight=.9,options=pathOptions(interactive=FALSE)) |>
+      addLegend("bottomright",colors=unname(c(shades,colors)),labels=names(c(shades,colors)),
+                title="Plumes / AQI > 100",opacity=1)
+    if (nrow(dots)) {
+      key <- ifelse(dots$pollutant %in% names(colors),dots$pollutant,"Other")
+      addCircleMarkers(m,lng=dots$lon,lat=dots$lat,radius=5,weight=1,color="white",
+        fillOpacity=1,fillColor=unname(colors[key]),
+        label=sprintf("%s · AQI %d · %s · %.1f%% mapped",dots$label,dots$aqi,dots$pollutant,100*dots$fraction))
+    }
+    sprintf("NOAA HMS · %s",input$hms_day)
+  })
+
   # ---------------------------------------------------------------- map
   map_data <- reactive({
     y <- county_year(as.integer(input$year))

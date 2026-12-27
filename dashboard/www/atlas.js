@@ -71,3 +71,33 @@ new MutationObserver(() => {
   map.setAttribute('role','region');
   map.setAttribute('aria-label','County map. Use arrow keys to pan and plus or minus to zoom. Map values are available by state below.');
 }).observe(document.body,{childList:true,subtree:true});
+
+// Advance only through consecutive archive dates. Never imply continuity across gaps.
+const play = document.querySelector('#hms_play');
+if (play) {
+  const day = document.querySelector('#hms_day');
+  const smokeMap = document.querySelector('#hms_map');
+  smokeMap.setAttribute('role','region');
+  smokeMap.setAttribute('aria-label','Smoke and county AQI map. Arrow keys pan, plus and minus zoom. County data follows the map.');
+  let timer;
+  function pauseSmoke() {
+    clearInterval(timer);
+    timer = null;
+    play.textContent = 'Play daily maps';
+    play.setAttribute('aria-pressed','false');
+  }
+  play.onclick = () => {
+    if (timer) return pauseSmoke();
+    play.textContent = 'Pause daily maps';
+    play.setAttribute('aria-pressed','true');
+    timer = setInterval(() => {
+      const next = day.options[day.selectedIndex+1];
+      if (!next || Date.parse(next.value)-Date.parse(day.value) !== 86400000) return pauseSmoke();
+      if (document.documentElement.classList.contains('shiny-busy')) return;
+      day.value = next.value;
+      day.dispatchEvent(new Event('change',{bubbles:true}));
+    }, 1800);
+  };
+  window.addEventListener('hashchange',pauseSmoke);
+  document.addEventListener('visibilitychange',pauseSmoke);
+}

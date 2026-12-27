@@ -10,6 +10,13 @@ shiny::testServer(server, {
     message(key)
     stopifnot(!is.null(output[[key]]))
   }
+  if (length(hms_days)) {
+    session$setInputs(hms_day=hms_days[1],hms_state="*")
+    for (key in c("hms_map","hms_layers","hms_compare","hms_summary","hms_rows")) stopifnot(!is.null(output[[key]]))
+    stopifnot(!anyDuplicated(smoke()$geoid),all(smoke()$fraction>=0 & smoke()$fraction<=1))
+    session$setInputs(hms_state="CA")
+    stopifnot(all(smoke()$stusps=="CA"))
+  }
   session$setInputs(metric="median_aqi",map_shape_click=list(id="06037"))
   stopifnot(!is.null(output$clicked))
 })

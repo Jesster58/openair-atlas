@@ -50,6 +50,30 @@ if (nrow(peaks)) {
 }
 ```
 
-The embedded DataFusion engine reads daily Parquet partitions and computes both tables before Quarto renders this document.
+```{r}
+#| results: asis
+if (file.exists("smoke.csv")) {
+  hms <- read.csv("smoke.csv")
+  if (nrow(hms)) {
+    cat("\n\n## Smoke mapped overhead and daily AQI\n\n")
+    cat("The table covers only the", length(unique(hms$obs_date)),
+        "NOAA archive dates with matching EPA observations. Each reporting county-day counts once. A mapped county had some area under a satellite-detected plume on the same nominal date.\n\n")
+    hms$month <- substr(hms$obs_date,1,7)
+    groups <- aggregate(cbind(reporting,high,pm25,ozone) ~ month + coverage,hms,sum)
+    groups <- groups[order(groups$month,groups$coverage),]
+    groups$share <- sprintf("%.1f%%",100*groups$high/groups$reporting)
+    print(knitr::kable(groups, col.names=c("Month","Plume","County-days","AQI > 100","PM2.5 > 100","Ozone > 100","Share above 100"),format.args=list(big.mark=",")))
+    cat("\n\nThe pollutant columns count days when that pollutant set the AQI above 100. The highest daily count in this sample was on ")
+    totals <- aggregate(high ~ obs_date,hms,sum)
+    peak <- totals$obs_date[which.max(totals$high)]
+    cat(peak, ".\n\n",sep="")
+    print(knitr::kable(subset(hms,obs_date==peak,select=c(coverage,reporting,high,pm25,ozone)),
+                       col.names=c("Plume","Reporting counties","AQI > 100","PM2.5 > 100","Ozone > 100")))
+    cat("\n\nSatellite smoke may be aloft, and undetected smoke is possible. Archive dates and local monitor days may differ. These selected periods and locations cannot establish a causal effect. Source: [NOAA HMS](https://ospo.noaa.gov/products/land/hms.html).\n\n")
+  }
+}
+```
+
+The embedded DataFusion engine reads daily Parquet partitions and computes the aggregates before Quarto renders this document.
 
 Source: [EPA AirData](https://aqs.epa.gov/aqsweb/airdata/download_files.html), daily county AQI matched to 2020 Census county boundaries.

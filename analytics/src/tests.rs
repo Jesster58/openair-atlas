@@ -54,7 +54,17 @@ async fn round_trip_replacement_and_rolling_windows() -> Result<()> {
     }
     fs::write(&csv, &gap)?;
     partition(input, ids.clone(), &root.join("year=2026")).await?;
+    let hms = dir.path().join("hms.csv");
+    fs::write(
+        &hms,
+        "day,geoid,fraction\n2025-01-01,01001,0\n2025-01-01,01003,0.75\n",
+    )?;
     report(root.to_str().unwrap(), &out).await?;
+    assert_eq!(
+        fs::read_to_string(out.join("smoke.csv"))?,
+        "obs_date,coverage,reporting,high,pm25,ozone\n2025-01-01,Mapped,1,1,0,1\n2025-01-01,None mapped,1,0,0,0\n"
+    );
+    fs::remove_file(hms)?;
     assert_eq!(
         fs::read_to_string(out.join("annual.csv"))?,
         "year,through,counties,observations,high,pm25,ozone\n2025,2025-01-08,2,10,3,1,2\n2026,2026-01-08,1,7,0,0,0\n"
@@ -84,5 +94,6 @@ async fn round_trip_replacement_and_rolling_windows() -> Result<()> {
         fs::read_to_string(out.join("windows.csv"))?.lines().count(),
         1
     );
+    assert!(!out.join("smoke.csv").exists());
     Ok(())
 }

@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Decode the NOAA archives with the existing GDAL tools image. Finish decoding
+# before opening the transaction so a corrupt download cannot erase a prior day.
+set -euo pipefail
+cd "$(dirname "$0")"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+./compose run --rm --no-deps -T tools bash -s >"$tmp/plumes" <<'GDAL'
+set -euo pipefail
+for file in /work/data/raw/hms/hms_smoke????????.zip; do
+    name=${file##*/}
+    [[ $name =~ ^hms_smoke([0-9]{8})\.zip$ ]] || exit 1
+    day=${BASH_REMATCH[1]}
+    sha=$(sha256sum "$file" |cut -d' ' -f1)
+    ogr2ogr -f CSV /vsistdout/ "/vsizip/$file" -t_srs EPSG:4326 -lco GEOMETRY=AS_WKT -select Density > /tmp/hms.csv
+    [[ $(head -1 /tmp/hms.csv) == WKT,Density && $(wc -l < /tmp/hms.csv) -gt 1 ]] ||
+        { echo "Empty or unexpected HMS schema: $name" >&2; exit 1; }
+    sed "1d;s/^/$day,$sha,/" /tmp/hms.csv
+done
+GDAL
+{
+    cat sql/smoke-stage.sql "$tmp/plumes"
+    printf '\\.\n'
+    cat sql/smoke.sql
+} | ./db -v refresh="${FORCE:-0}"
+# Keep the spatial join portable for offline DataFusion runs.
+./db -c 'COPY (SELECT day,geoid,fraction FROM mart.smoke_coverage ORDER BY day,geoid) TO STDOUT CSV HEADER' >data/hms.csv.tmp
+mv data/hms.csv.tmp data/hms.csv

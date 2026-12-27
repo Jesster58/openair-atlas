@@ -8,7 +8,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker compose --profile tools config --quiet
-      - run: for script in compose db fetch load lake render reconcile deploy/engine.sh test; do bash -n "$script"; done
+      - run: for script in compose db fetch fetch-smoke load load-smoke lake render reconcile deploy/engine.sh test; do bash -n "$script"; done
       - run: cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked
         working-directory: ingest
       - run: cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked
